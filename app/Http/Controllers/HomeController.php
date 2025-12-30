@@ -21,6 +21,7 @@ class HomeController extends Controller
 
             // Hitung statistik user
             $modules = Module::with('lessons')->get();
+            $moduleCount = Module::count();
             $totalLessons = DB::table('lessons')->count();
             $completedLessons = UserProgress::where('user_id', $user->id)
                 ->where('status', 'completed')
@@ -46,6 +47,10 @@ class HomeController extends Controller
                 'user' => $user,
                 'modules' => $modules,
                 'stats' => [
+                    'modules' => $moduleCount,
+                    'lessons' => $totalLessons,
+                    'quizzes' => $totalQuizzes,
+                    'users' => User::count(),
                     'total_lessons' => $totalLessons,
                     'completed_lessons' => $completedLessons,
                     'total_quizzes' => $totalQuizzes,

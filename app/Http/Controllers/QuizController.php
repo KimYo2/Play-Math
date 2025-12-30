@@ -25,9 +25,13 @@ class QuizController extends Controller
             ->whereNotNull('completed_at')
             ->pluck('score', 'quiz_id') : collect();
 
+        // Get all modules for filter
+        $modules = \App\Models\Module::orderBy('title')->get();
+
         return view('quiz.index', [
             'quizzes' => $quizzes,
             'userAttempts' => $userAttempts,
+            'modules' => $modules,
         ]);
     }
 
@@ -49,17 +53,42 @@ class QuizController extends Controller
             ->whereNull('completed_at')
             ->first();
 
+        // Calculate time limit (15 minutes)
+        $timeLimit = 15 * 60;
+
         if (!$attempt) {
             $attempt = auth()->user()->quizAttempts()->create([
                 'quiz_id' => $quiz->id,
                 'max_score' => $quiz->questions()->sum(DB::raw('COALESCE(score, 10)')),
+                'created_at' => now(), // Ensure created_at is explicit
             ]);
+        } else {
+            // Check if existing attempt is expired
+            $timeElapsed = now()->diffInSeconds($attempt->created_at);
+
+            if ($timeElapsed >= $timeLimit) {
+                // Auto-close expired attempt
+                $attempt->update([
+                    'completed_at' => now(),
+                    // We don't have 'is_expired' column unless added, but let's just close it.
+                    // If we want to restart, we just create a new one.
+                ]);
+
+                // Create a FRESH attempt immediately so user can play
+                $attempt = auth()->user()->quizAttempts()->create([
+                    'quiz_id' => $quiz->id,
+                    'max_score' => $quiz->questions()->sum(DB::raw('COALESCE(score, 10)')),
+                    'created_at' => now(),
+                ]);
+            }
         }
 
         $questions = $quiz->questions()
-            ->with(['answers' => function ($query) {
-                $query->where('user_id', auth()->id());
-            }])
+            ->with([
+                'answers' => function ($query) {
+                    $query->where('user_id', auth()->id());
+                }
+            ])
             ->get();
 
         $totalQuestions = $questions->count();
@@ -68,9 +97,8 @@ class QuizController extends Controller
             ->distinct()
             ->count('question_id');
 
-        // Calculate time elapsed
+        // Recalculate time for the (potentially new) attempt
         $timeElapsed = now()->diffInSeconds($attempt->created_at);
-        $timeLimit = 15 * 60; // 15 minutes in seconds
         $timeRemaining = max(0, $timeLimit - $timeElapsed);
 
         // Calculate current score
@@ -319,7 +347,7 @@ class QuizController extends Controller
         }
 
         $timeElapsed = now()->diffInSeconds($attempt->created_at);
-        $timeLimit = 15 * 60; // 15 minutes
+        $timeLimit = 15 * 60; // Set to 15 minutes
 
         if ($timeElapsed >= $timeLimit) {
             return response()->json([
